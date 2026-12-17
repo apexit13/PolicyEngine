@@ -1,6 +1,6 @@
 # PolicyEngine
 
-A multi-tenant policy management system. PolicyEngine provides a Blazor WebAssembly frontend, a secured ASP.NET Core 10 API, Auth0-based authentication with role-based access control, and a full CI/CD pipeline deployed on Azure free-tier services.
+A multi-tenant policy management system. PolicyEngine provides a Blazor WebAssembly frontend, a secured ASP.NET Core 10 API, Auth0-based authentication with role-based access control, and a full CI/CD pipeline deployed on Azure.
 
 ## Tech Stack
 
@@ -82,8 +82,8 @@ Existing policies can be updated by admins. All changes are tracked with `Create
 PolicyEngine/
 ├── PolicyEngine.Api/           # ASP.NET Core 10 Web API — JWT auth, role enforcement, CORS, CRUD endpoints
 ├── PolicyEngine.Authorization/ # Core authorization logic and policy evaluation
-├── PolicyEngine.Persistence/   # EF Core DbContext, repositories, migrations, shadow properties
-├── PolicyEngine.Shared/        # Shared entities, DTOs, and interfaces
+├── PolicyEngine.Persistence/   # EF Core DbContext, migrations, shadow properties
+├── PolicyEngine.Shared/        # DTOs (requests/responses) and interfaces
 ├── PolicyEngine.Tests/         # xUnit unit and integration tests
 ├── PolicyEngine.Web/           # Blazor WebAssembly frontend — OIDC auth via Auth0, policy pages
 └── .github/workflows/          # GitHub Actions CI/CD pipelines
@@ -169,7 +169,7 @@ PolicyEngine.Web/wwwroot/appsettings.json contains the Auth0 configuration and p
 
 In the [Auth0 Dashboard](https://manage.auth0.com), create two applications:
 
-**API (PolicyEngine-API):** Register as an APIand add the following permissions:
+**1. API (PolicyEngine-API):** Register as an APIand add the following permissions:
 
 | Permission      | Description                                    |
 | --------------- | ---------------------------------------------- |
@@ -180,7 +180,7 @@ In the [Auth0 Dashboard](https://manage.auth0.com), create two applications:
 Set the Auth0 Audience in the above `PolicyEngine.Api/appsettings.Development.json` to the identifier of the newly created API. 
 It can be found under Applications -> APIs -> Your API -> Settings -> General Settings ->Identifier.
 
-**SPA (PolicyEngine-Web):** Register as a Single Page Application. 
+**2. SPA (PolicyEngine-Web):** Register as a Single Page Application. 
 Add [https://localhost:7026](https://localhost:7026) to Allowed Callback URLs, Logout URLs, and Web Origins.
 Applications -> Your SPA Application -> Settings -> Application URIs
 
@@ -189,6 +189,9 @@ Applications -> Your SPA Application -> Settings -> Application URIs
 | Allowed Callback ULRs | https://localhost:7026/authentication/login-callback http://localhost:5068/authentication/login-callback |
 | Allowed Logout ULRs   | https://localhost:7026/authentication/logout-callback http://localhost:5068/authentication/logout-callback |
 | Allowed Web Origins   | https://localhost:7026  http://localhost:5068 |                                                              
+
+
+In Applications → PolicyEngine-Web SPA → Settings → Advanced Settings → Application Metadata, add a key 'app' with value 'policyengine'
 
 
 Then create two roles and assign permissions:
@@ -237,6 +240,11 @@ exports.onExecutePostLogin = async (event, api) => {
       clientId: event.secrets.AUTH0_CLIENT_ID,
       clientSecret: event.secrets.AUTH0_CLIENT_SECRET,
     });
+
+    // Only run for PolicyEngine's SPA
+    if (event.client.metadata?.app !== 'policyengine') {
+      return;
+    }
 
     const permissions = await management.getUserPermissions({ 
       id: event.user.user_id 

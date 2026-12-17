@@ -15,10 +15,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
 
@@ -29,6 +29,19 @@ jobs:
       - name: Build
         run: dotnet build --configuration Release --no-restore
         working-directory: PolicyEngine.Web
+
+      - name: Inject production config
+        run: |
+          cat > PolicyEngine.Web/wwwroot/appsettings.json << EOF
+          {
+            "Auth0": {
+              "Domain": "${{ secrets.AUTH0_DOMAIN }}",
+              "ClientId": "${{ secrets.AUTH0_CLIENT_ID }}",
+              "Audience": "${{ secrets.AUTH0_AUDIENCE }}"
+            },
+            "ApiBaseUrl": "${{ secrets.API_BASE_URL }}"
+          }
+          EOF
 
       - name: Publish
         run: dotnet publish --configuration Release --output ./publish

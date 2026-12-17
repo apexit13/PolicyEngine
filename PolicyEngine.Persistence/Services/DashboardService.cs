@@ -14,14 +14,19 @@ namespace PolicyEngine.Persistence.Services;
 public class DashboardService : IDashboardService
 {
     private readonly AppDbContext _context;
+    private readonly ITenantProvider _tenantProvider;
 
-    public DashboardService(AppDbContext context)
+    public DashboardService(AppDbContext context, ITenantProvider tenantProvider)
     {
         _context = context;
+        _tenantProvider = tenantProvider;
     }
 
     public async Task<DashboardResponse> GetDashboardAsync()
     {
+        var tenantId = _tenantProvider.TenantId()
+            ?? throw new InvalidOperationException("No tenant could be resolved for the current request.");
+
         // Single round-trip for policy data (global query filter scopes to tenant)
         var policies = await _context.Policies
             .AsNoTracking()
@@ -43,7 +48,6 @@ public class DashboardService : IDashboardService
             .ToDictionary(g => g.Key, g => g.Count());
 
         // AuditLogs have no global filter — scope to tenant explicitly
-        var tenantId = policies.FirstOrDefault()?.TenantId ?? "";
         var recentLogs = await _context.AuditLogs
             .AsNoTracking()
             .Where(a => a.TenantId == tenantId)

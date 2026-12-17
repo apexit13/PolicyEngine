@@ -1,4 +1,9 @@
 <Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".gitignore" />
+    <File Path="LICENSE" />
+    <File Path="README.md" />
+  </Folder>
   <Project Path="PolicyEngine.Api/PolicyEngine.Api.csproj">
     <BuildDependency Project="PolicyEngine.Authorization/PolicyEngine.Authorization.csproj" />
   </Project>

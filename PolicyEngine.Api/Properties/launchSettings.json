@@ -1,13 +1,6 @@
 {
+  "$schema": "https://json.schemastore.org/launchsettings.json",
   "profiles": {
-    "http": {
-      "commandName": "Project",
-      "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
-      },
-      "dotnetRunMessages": true,
-      "applicationUrl": "http://localhost:7001"
-    },
     "https": {
       "commandName": "Project",
       "environmentVariables": {
@@ -25,7 +18,14 @@
       },
       "dotnetRunMessages": true,
       "applicationUrl": "https://localhost:7058;http://localhost:7001"
+    },
+    "http": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "dotnetRunMessages": true,
+      "applicationUrl": "http://localhost:7001"
     }
-  },
-  "$schema": "https://json.schemastore.org/launchsettings.json"
+  }
 }

@@ -226,45 +226,39 @@ Valid tenant IDs:
 
 2. Paste in the following code:
 
-```typescript
+```javascript
 const { ManagementClient } = require('auth0');
 
 exports.onExecutePostLogin = async (event, api) => {
+  if (event.client.metadata?.app !== 'policyengine') return;
+
   const namespace = 'https://policyengine.example.com';
   const roles = event.authorization?.roles ?? [];
+  const tenantId = event.user.app_metadata?.tenantId ?? event.user.user_id;
 
-  let permissionNames = [];
+  api.accessToken.setCustomClaim(`${namespace}/roles`, roles);
+  api.accessToken.setCustomClaim(`${namespace}/tenant_id`, tenantId);
+  api.idToken.setCustomClaim(`${namespace}/roles`, roles);
+  api.idToken.setCustomClaim(`${namespace}/tenant_id`, tenantId);
+
+  // Blazor needs permissions in the ID token for UX
   try {
     const management = new ManagementClient({
       domain: event.secrets.AUTH0_DOMAIN,
       clientId: event.secrets.AUTH0_CLIENT_ID,
       clientSecret: event.secrets.AUTH0_CLIENT_SECRET,
     });
-
-    // Only run for PolicyEngine's SPA
-    if (event.client.metadata?.app !== 'policyengine') {
-      return;
-    }
-
-    const permissions = await management.getUserPermissions({ 
-      id: event.user.user_id 
+    const res = await management.users.getPermissions({
+      id: event.user.user_id,
+      per_page: 100,
     });
-
-    permissionNames = permissions.map(p => p.permission_name);
+    api.idToken.setCustomClaim(
+      `${namespace}/permissions`,
+      res.data.map(p => p.permission_name)
+    );
   } catch (err) {
     console.error('Failed to get permissions:', String(err));
   }
-
-  const tenantId = event.user.app_metadata?.tenantId ?? event.user.user_id;
-
-  // Access token — read by the API
-  api.accessToken.setCustomClaim(`${namespace}/roles`, roles);
-  api.accessToken.setCustomClaim(`${namespace}/tenant_id`, tenantId);
-
-  // ID token — read by Blazor's ClaimsPrincipal
-  api.idToken.setCustomClaim(`${namespace}/roles`, roles);
-  api.idToken.setCustomClaim(`${namespace}/tenant_id`, tenantId);
-  api.idToken.setCustomClaim(`${namespace}/permissions`, permissionNames);
 };
 ```
 3. Add the following secrets to the action:
@@ -279,7 +273,7 @@ exports.onExecutePostLogin = async (event, api) => {
 
 | Name            | Version               |
 | --------------------- | --------------- |
-| `auth0`        | 3.7.0                  |
+| `auth0`        | 4.37.2                  |
 
 5.  Click **Deploy** to save the action.
 
@@ -309,7 +303,7 @@ Or open `scripts/seed-policies.sql` in SQL Server Management Studio (SSMS) and e
 # From the solution root
 
 # Run the API
-dotnet run --project PolicyEngine.Api --launch-profile "https"
+dotnet run --project PolicyEngine.Api
 
 # In a separate terminal, run the Blazor frontend
 dotnet run --project PolicyEngine.Web

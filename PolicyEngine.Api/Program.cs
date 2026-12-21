@@ -1,15 +1,13 @@
-using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using PolicyEngine.Api.Middleware;
 using PolicyEngine.Api.Services;
-using PolicyEngine.Authorization.Extensions;
-using PolicyEngine.Persistence.Services;
-using PolicyEngine.Persistence.Data;
 using PolicyEngine.Authorization.Constants;
+using PolicyEngine.Authorization.Extensions;
+using PolicyEngine.Persistence.Data;
+using PolicyEngine.Persistence.Services;
 using PolicyEngine.Shared.Interfaces;
 using Scalar.AspNetCore;
 using Serilog;
@@ -28,11 +26,6 @@ try
         .ReadFrom.Services(services) // Allows using DI services in sinks/enrichers
         .Enrich.FromLogContext());
 
-    // Prevent .NET from mapping short OIDC claims (like 'sub' or 'tid') 
-    // to legacy Microsoft XML namespaces. This ensures our Claims match 
-    // the exact keys coming from Auth0.
-    JsonWebTokenHandler.DefaultInboundClaimTypeMap.Clear();
-
     // ── AUTHENTICATION ──────────────────────────────────────────────────────────
     // Validates Auth0-issued JWTs on every request.
     // Auth0 signs tokens with RS256 — the public key is fetched automatically
@@ -40,16 +33,15 @@ try
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         .AddJwtBearer(options =>
         {
-            // Authority is your Auth0 domain — ASP.NET Core fetches the OIDC
-            // discovery document from here to validate tokens automatically.
             options.Authority = $"https://{builder.Configuration["Auth0:Domain"]}/";
 
-            // Audience must match the Identifier set when registering the API in Auth0.
             options.Audience = builder.Configuration["Auth0:Audience"];
+
+            options.MapInboundClaims = false;
 
             options.TokenValidationParameters = new TokenValidationParameters
             {
-                NameClaimType = System.Security.Claims.ClaimTypes.NameIdentifier
+                NameClaimType = "sub"
             };
         });
 
@@ -67,24 +59,37 @@ try
 	        policy.RequireClaim(AuthClaimTypes.Permissions, Permissions.ReadDashboard));
 	});
 
-	// ── CORS ──────────────────────────────────────────────────────────
-    var frontendUrls = new[]
+    // ── CORS ────────────────────────────────────────────────────────────────────
+    // Drop blank entries (e.g. Cors:FrontendUrl not configured) and only allow
+    // localhost origins in Development.
+    var frontendUrls = new List<string>
     {
-        builder.Configuration["Cors:FrontendUrl"] ?? string.Empty,
-        "http://localhost:5068",
-        "https://localhost:7026"
+        builder.Configuration["Cors:FrontendUrl"] ?? string.Empty
     };
+
+    if (builder.Environment.IsDevelopment())
+    {
+        frontendUrls.Add("http://localhost:5068");
+        frontendUrls.Add("https://localhost:7026");
+    }
+
+    var allowedOrigins = frontendUrls
+        .Where(url => !string.IsNullOrWhiteSpace(url))
+        .Select(url => url.TrimEnd('/'))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
 
     builder.Services.AddCors(options =>
     {
         options.AddPolicy("BlazorClient", policy => policy
-            .WithOrigins(frontendUrls)
+            .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
-            .AllowAnyMethod()
-            .AllowCredentials());
+            .AllowAnyMethod());
     });
 
-    // Use rate limiter to protect the API from abuse and prevent noisy neighbors in a multi-tenant environment.
+    // ── RATE LIMITING ───────────────────────────────────────────────────────────
+    // Protects the API from abuse and prevents noisy neighbors in a multi-tenant
+    // environment.
     builder.Services.AddRateLimiter(options =>
     {
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -92,32 +97,32 @@ try
         // Default policy — applies to all endpoints
         options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
         {
-            var userId = context.User.FindFirst(AuthClaimTypes.TenantId)?.Value
-                         ?? context.Connection.RemoteIpAddress?.ToString()
-                         ?? "anonymous";
+            var partitionKey = context.User.FindFirst(AuthClaimTypes.TenantId)?.Value
+                               ?? context.Connection.RemoteIpAddress?.ToString()
+                               ?? "anonymous";
 
-            return RateLimitPartition.GetFixedWindowLimiter(userId, _ => new FixedWindowRateLimiterOptions
+            return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit          = 100,
-                Window               = TimeSpan.FromMinutes(1),
+                PermitLimit = 100,
+                Window = TimeSpan.FromMinutes(1),
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit           = 0
+                QueueLimit = 0
             });
         });
 
-        // Stricter policy for write operations
+        // Stricter policy for write operations.
         options.AddPolicy("writes", context =>
         {
-            var userId = context.User.FindFirst(AuthClaimTypes.TenantId)?.Value
-                         ?? context.Connection.RemoteIpAddress?.ToString()
-                         ?? "anonymous";
+            var partitionKey = context.User.FindFirst(AuthClaimTypes.TenantId)?.Value
+                               ?? context.Connection.RemoteIpAddress?.ToString()
+                               ?? "anonymous";
 
-            return RateLimitPartition.GetFixedWindowLimiter($"writes:{userId}", _ => new FixedWindowRateLimiterOptions
+            return RateLimitPartition.GetFixedWindowLimiter($"writes:{partitionKey}", _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit          = 20,
-                Window               = TimeSpan.FromMinutes(1),
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(1),
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit           = 0
+                QueueLimit = 0
             });
         });
     });
@@ -160,9 +165,11 @@ try
     app.UseCors("BlazorClient");
     app.UseSerilogRequestLogging();
     app.UseAuthentication();
+    // After authentication so the limiter can see the tenant claim, and before
+    // authorization so rejected/unauthorized floods are throttled too.
+    app.UseRateLimiter();
     app.UseAuthorization();
     app.UseMiddleware<AuditMiddleware>();
-    app.UseRateLimiter();
     app.MapControllers();
     app.Run();
 }

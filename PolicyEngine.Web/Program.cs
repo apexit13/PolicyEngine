@@ -27,6 +27,7 @@ builder.Services.AddOidcAuthentication(options =>
         options.ProviderOptions.AdditionalProviderParameters
             .Add("audience", audience);
     }
+
     options.ProviderOptions.ResponseType = "code";
 
     options.ProviderOptions.DefaultScopes.Clear();
@@ -53,23 +54,18 @@ builder.Services.AddAuthorizationCore(options =>
 });
 
 // ── HTTP CLIENT ─────────────────────────────────────────────────────────────
-var apiBaseUrl = builder.Configuration["ApiBaseUrl"] ?? "https://localhost:7058";
+var apiBaseUrl = builder.Configuration["ApiBaseUrl"]
+    ?? throw new InvalidOperationException("ApiBaseUrl is not configured.");
 
-builder.Services.AddHttpClient("AuthorizedClient",
-    client => client.BaseAddress = new Uri(apiBaseUrl))
-    .AddHttpMessageHandler(sp =>
-        sp.GetRequiredService<AuthorizationMessageHandler>()
-            .ConfigureHandler(
-                authorizedUrls: [apiBaseUrl],
-                scopes: ["openid", "profile", "email"]));
+builder.Services.AddTransient<ApiAuthorizationMessageHandler>();
 
-builder.Services.AddScoped(sp =>
-    sp.GetRequiredService<IHttpClientFactory>()
-      .CreateClient("AuthorizedClient"));
+builder.Services.AddHttpClient<IDashboardService, DashboardService>(
+        client => client.BaseAddress = new Uri(apiBaseUrl))
+    .AddHttpMessageHandler<ApiAuthorizationMessageHandler>();
 
-// ── APP SERVICES ────────────────────────────────────────────────────────────
-builder.Services.AddScoped<IDashboardService, DashboardService>();
-builder.Services.AddScoped<IPolicyService, PolicyService>();
+builder.Services.AddHttpClient<IPolicyService, PolicyService>(
+        client => client.BaseAddress = new Uri(apiBaseUrl))
+    .AddHttpMessageHandler<ApiAuthorizationMessageHandler>();
 
 // ── MUDBLAZOR ───────────────────────────────────────────────────────────────
 builder.Services.AddMudServices();

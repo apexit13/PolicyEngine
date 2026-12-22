@@ -10,49 +10,42 @@ namespace PolicyEngine.Web.Services;
 /// The HttpClient is pre-configured in Program.cs to attach the Auth0
 /// bearer token on every request automatically.
 /// </summary>
-public class PolicyService : IPolicyService
+public class PolicyService(HttpClient http) : IPolicyService
 {
-    private readonly HttpClient _http;
-
-    public PolicyService(HttpClient http)
-    {
-        _http = http;
-    }
-
     public async Task<List<PolicyResponse>> GetPoliciesAsync()
     {
-        return await _http.GetFromJsonAsync<List<PolicyResponse>>("api/policies")
+        return await http.GetFromJsonAsync<List<PolicyResponse>>("api/policies")
                ?? [];
     }
 
     public async Task<PolicyResponse?> GetPolicyAsync(Guid id)
     {
-        return await _http.GetFromJsonAsync<PolicyResponse>($"api/policies/{id}");
+        return await http.GetFromJsonAsync<PolicyResponse>($"api/policies/{id}");
     }
 
     public async Task<PolicyResponse?> CreatePolicyAsync(CreatePolicyRequest request)
     {
-        var response = await _http.PostAsJsonAsync("api/policies", request);
+        var response = await http.PostAsJsonAsync("api/policies", request);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<PolicyResponse>();
     }
 
     public async Task<PolicyResponse?> UpdatePolicyAsync(Guid id, UpdatePolicyRequest request)
     {
-        var response = await _http.PutAsJsonAsync($"api/policies/{id}", request);
+        var response = await http.PutAsJsonAsync($"api/policies/{id}", request);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<PolicyResponse>();
     }
 
     public async Task ToggleActiveAsync(Guid id)
     {
-        var response = await _http.PatchAsync($"api/policies/{id}/toggle", null);
+        var response = await http.PatchAsync($"api/policies/{id}/toggle", null);
         response.EnsureSuccessStatusCode();
     }
 
     public async Task DeletePolicyAsync(Guid id)
     {
-        var response = await _http.DeleteAsync($"api/policies/{id}");
+        var response = await http.DeleteAsync($"api/policies/{id}");
         response.EnsureSuccessStatusCode();
     }
 }
